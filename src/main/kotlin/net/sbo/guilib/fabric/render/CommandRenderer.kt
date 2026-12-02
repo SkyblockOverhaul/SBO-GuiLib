@@ -60,7 +60,9 @@ object CommandRenderer {
         // Like vanilla's GuiRenderState.addGuiElement: no bounds = completely clipped away. Such an element must not
         // be drawn – inside nested clips that don't overlap the scissor is 0x0 and Minecraft would crash on it.
         if (state.bounds() == null) return
-        ctx.guiRenderState.current.addGuiElement(state)
+        // Gnetum queues the HUD element's additions to add them again later: ours must be queued with them.
+        if (GnetumCompat.deferring) ctx.guiRenderState.addGuiElement(state)
+        else ctx.guiRenderState.current.addGuiElement(state)
     }
 
     /** Minecraft placed something itself: our next element starts a new layer above everything. */
