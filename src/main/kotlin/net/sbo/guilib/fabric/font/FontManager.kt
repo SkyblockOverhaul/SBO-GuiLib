@@ -38,6 +38,7 @@ object FontManager : TextMeasurer {
         faces[face] = location
         widthCache.clear()
         fontCache.clear()
+        forgetLastStyle()
     }
 
     /**
@@ -76,11 +77,31 @@ object FontManager : TextMeasurer {
     /** [fontFor] by family, weight and style: it runs for every text drawn, `null` (the Minecraft font) is cached too. */
     private val fontCache = HashMap<FontKey, TrueTypeFont?>()
 
+    /**
+     * The last style [fontFor] / [metrics] saw and their results: the same style object is usually asked for several
+     * times in a row (metrics, segments, width of one text), and comparing the reference is cheaper than hashing a key.
+     */
+    private var lastFontStyle: TextStyle? = null
+    private var lastFont: TrueTypeFont? = null
+    private var lastMetricsStyle: TextStyle? = null
+    private var lastMetricsScale = 0f
+    private var lastMetrics: FontMetrics? = null
+
+    private fun forgetLastStyle() {
+        lastFontStyle = null
+        lastFont = null
+        lastMetricsStyle = null
+        lastMetrics = null
+    }
+
     /** The TTF for [style], or `null` for the Minecraft font. */
     fun fontFor(style: TextStyle): TrueTypeFont? {
+        if (style === lastFontStyle) return lastFont
         val key = FontKey(style.fontFamily, style.fontWeight, style.italic)
-        if (fontCache.containsKey(key)) return fontCache[key]
-        return pickFont(style).also { fontCache[key] = it }
+        val font = fontCache[key] ?: if (fontCache.containsKey(key)) null else pickFont(style).also { fontCache[key] = it }
+        lastFontStyle = style
+        lastFont = font
+        return font
     }
 
     private fun pickFont(style: TextStyle): TrueTypeFont? {
@@ -183,17 +204,36 @@ object FontManager : TextMeasurer {
         return w
     }
 
+    private data class MetricsKey(val font: TrueTypeFont?, val size: Float, val scale: Float)
+
+    /** [metrics] by font, size and scale: it runs for every text laid out and drawn. */
+    private val metricsCache = HashMap<MetricsKey, FontMetrics>()
+
     override fun metrics(style: TextStyle): FontMetrics {
-        val font = fontFor(style) ?: return VanillaFont.metrics(style)
         val scale = guiScale()
-        val m = font.metrics(pixelSize(style))
-        return FontMetrics(m.ascent / scale, m.descent / scale, m.lineHeight / scale)
+        lastMetrics?.let { if (style === lastMetricsStyle && scale == lastMetricsScale) return it }
+        val font = fontFor(style)
+        val metrics = metricsCache.getOrPut(MetricsKey(font, style.fontSize, scale)) {
+            if (font == null) VanillaFont.metrics(style)
+            else font.metrics(pixelSize(style)).let { m -> FontMetrics(m.ascent / scale, m.descent / scale, m.lineHeight / scale) }
+        }
+        lastMetricsStyle = style
+        lastMetricsScale = scale
+        lastMetrics = metrics
+        return metrics
     }
 
+    override var generation = 0
+        private set
+
     fun clearCaches() {
+        generation++
         widthCache.clear()
         segmentCache.clear()
         fontCache.clear()
+        metricsCache.clear()
+        forgetLastStyle()
+        VanillaFont.clearCaches()
         GlyphAtlas.clear()
         loaded.values.forEach { it?.close() }
         loaded.clear()

@@ -89,6 +89,8 @@ object LetterSpacing {
         override fun metrics(style: TextStyle) = inner.metrics(if (style.letterSpacing == 0f) style else style.copy(letterSpacing = 0f))
 
         override fun fontFaces(faces: List<net.sbo.guilib.core.css.FontFace>) = inner.fontFaces(faces)
+
+        override val generation get() = inner.generation
     }
 }
 
@@ -102,6 +104,9 @@ interface TextMeasurer {
 
     /** The `@font-face` rules of a document's stylesheets (called whenever they are set). */
     fun fontFaces(faces: List<net.sbo.guilib.core.css.FontFace>) {}
+
+    /** Changes when fonts measure differently than before (e.g. after a resource reload): documents lay out again. */
+    val generation: Int get() = 0
 }
 
 /**

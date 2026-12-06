@@ -4,6 +4,8 @@ accessible	field	net/minecraft/client/gui/GuiGraphicsExtractor scissorStack Lnet
 accessible	class	net/minecraft/client/gui/GuiGraphicsExtractor$ScissorStack
 accessible	field	net/minecraft/client/renderer/state/gui/GuiRenderState current Lnet/minecraft/client/renderer/state/gui/GuiRenderState$Node;
 accessible	class	net/minecraft/client/renderer/state/gui/GuiRenderState$Node
+accessible	field	net/minecraft/client/renderer/state/gui/GuiTextRenderState preparedText Lnet/minecraft/client/gui/Font$PreparedText;
+accessible	field	net/minecraft/client/renderer/state/gui/GuiTextRenderState bounds Lnet/minecraft/client/gui/navigation/ScreenRectangle;
 accessible	method	net/minecraft/client/renderer/RenderPipelines register (Lcom/mojang/blaze3d/pipeline/RenderPipeline;)Lcom/mojang/blaze3d/pipeline/RenderPipeline;
 accessible	field	net/minecraft/client/renderer/RenderPipelines GUI_SNIPPET Lcom/mojang/blaze3d/pipeline/RenderPipeline$Snippet;
 accessible	field	net/minecraft/client/renderer/RenderPipelines GUI_TEXTURED_SNIPPET Lcom/mojang/blaze3d/pipeline/RenderPipeline$Snippet;

@@ -125,6 +125,7 @@ class Document(
             }
         }
     private var appliedResolution = 1f
+    private var appliedFontGeneration = measurer.generation
 
     /**
      * Whether the backend blurs what is behind the screen (Minecraft's menu background blur; the dark overlay stays
@@ -354,6 +355,10 @@ class Document(
             appliedResolution = resolution
             body.styleChanged(true) // @media (resolution)
             invalidateLayout() // text widths snap to the new pixel grid
+        }
+        if (measurer.generation != appliedFontGeneration) {
+            appliedFontGeneration = measurer.generation
+            invalidateLayout() // fonts were reloaded
         }
         if (viewportWidth != this.viewportWidth || viewportHeight != this.viewportHeight) {
             this.viewportWidth = viewportWidth

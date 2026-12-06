@@ -2,6 +2,7 @@ package net.sbo.guilib.fabric.render
 
 import com.mojang.authlib.GameProfile
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.client.gui.navigation.ScreenRectangle
@@ -12,6 +13,8 @@ import net.minecraft.client.renderer.PlayerSkinRenderCache
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.state.gui.ColoredRectangleRenderState
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState
+import net.minecraft.client.renderer.state.gui.GuiTextRenderState
+import net.minecraft.util.FormattedCharSequence
 import net.minecraft.util.Util
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.item.ItemStack
@@ -112,6 +115,8 @@ object CommandRenderer {
         val base = Matrix3x2f(pose)
         var clipDepth = 0
         for (cmd in commands) {
+            // Minecraft-font text is collected until something else is drawn, so the paint order stays the same.
+            if (cmd !is PaintCommand.Text) flushText(ctx)
             when (cmd) {
                 is PaintCommand.Box -> drawBox(ctx, cmd)
                 is PaintCommand.Image -> drawImage(ctx, cmd)
@@ -153,6 +158,7 @@ object CommandRenderer {
                 }
             }
         }
+        flushText(ctx)
         repeat(clipDepth) { ctx.disableScissor() }
         pose.set(base)
         transform = null
@@ -274,6 +280,7 @@ object CommandRenderer {
             if (font == null) {
                 x += drawVanillaText(ctx, seg.text, t, x)
             } else {
+                flushText(ctx)
                 for (shadow in shadows) {
                     val sc = Colors.withOpacity(shadow.color as? Int ?: t.color, t.alpha)
                     drawTtf(ctx, seg.text, font, t, x + shadow.offsetX, t.y + shadow.offsetY, sc)
@@ -329,21 +336,79 @@ object CommandRenderer {
             }
         }
         drawVanillaRun(ctx, text, t, x, t.y, t.color, shadows.size == 1)
-        vanillaDrew()
         return VanillaFont.width(text, t.style)
     }
 
+    /**
+     * Minecraft-font runs waiting to be added as one text element ([flushText]): every text element costs Minecraft a
+     * search through the GUI layers, so the runs of a HUD that follow each other (same pose, size and clip) share one.
+     */
+    private val textRuns = ArrayList<Font.PreparedText>()
+    private val textSequences = ArrayList<FormattedCharSequence>()
+    private val textPose = Matrix3x2f()
+    private var textScale = 1f
+    private var textScissor: ScreenRectangle? = null
+
     private fun drawVanillaRun(ctx: GuiGraphicsExtractor, text: String, t: PaintCommand.Text, x: Float, y: Float, color: Int, shadow: Boolean) {
-        val font = Minecraft.getInstance().font
+        if (Colors.alpha(color) == 0) return
         val scale = VanillaFont.scale(t.style)
         val pose = ctx.pose()
-        pose.pushMatrix()
+        val scissor = ctx.scissorStack.peek()
+        if (textRuns.isNotEmpty() && (scale != textScale || scissor != textScissor || !samePose(pose, textPose))) flushText(ctx)
+        if (textRuns.isEmpty()) {
+            textPose.set(pose)
+            textScale = scale
+            textScissor = scissor
+        }
         // y is the top of the style's ascent; the Minecraft font's baseline is 7px below its top at scale 1.
         val ascent = FontManager.metrics(t.style).ascent
-        pose.translate(x, y + ascent - 7f * scale)
-        if (scale != 1f) pose.scale(scale, scale)
-        ctx.text(font, VanillaFont.sequence(text, t.style), 0, 0, color, shadow)
-        pose.popMatrix()
+        val sequence = VanillaFont.sequence(text, t.style)
+        textSequences += sequence
+        // Glyphs prepared in an earlier frame, already at their place in the (scaled) font space.
+        textRuns += VanillaFont.prepared(sequence, color, shadow, x / scale, (y + ascent) / scale - 7f)
+    }
+
+    private fun samePose(a: Matrix3x2f, b: Matrix3x2f) =
+        a.m00 == b.m00 && a.m01 == b.m01 && a.m10 == b.m10 && a.m11 == b.m11 && a.m20 == b.m20 && a.m21 == b.m21
+
+    /** Adds the collected Minecraft-font runs as one text element (like `ctx.text`, through `GuiRenderState.addText`, so
+     * mods hooking it, e.g. Gnetum, see the text as usual). */
+    private fun flushText(ctx: GuiGraphicsExtractor) {
+        if (textRuns.isEmpty()) return
+        val runs = if (textRuns.size == 1) textRuns[0] else TextRuns(textRuns.toTypedArray())
+        val sequence = if (textSequences.size == 1) textSequences[0] else FormattedCharSequence.composite(ArrayList(textSequences))
+        textRuns.clear()
+        textSequences.clear()
+        val pose = Matrix3x2f(textPose)
+        if (textScale != 1f) pose.scale(textScale, textScale)
+        val scissor = textScissor
+        val state = GuiTextRenderState(Minecraft.getInstance().font, sequence, pose, 0, 0, -1, 0, false, false, scissor)
+        state.preparedText = runs
+        // ensurePrepared only sets the bounds when it prepares the text itself; without bounds the text is dropped.
+        state.bounds = runs.bounds()?.transformMaxBounds(pose)?.let { if (scissor != null) scissor.intersection(it) else it }
+        ctx.guiRenderState.addText(state)
+        vanillaDrew()
+    }
+
+    /** Several prepared runs drawn as one text, in order. */
+    private class TextRuns(private val runs: Array<Font.PreparedText>) : Font.PreparedText {
+        private val bounds: ScreenRectangle? = run {
+            var x0 = Int.MAX_VALUE
+            var y0 = Int.MAX_VALUE
+            var x1 = Int.MIN_VALUE
+            var y1 = Int.MIN_VALUE
+            for (r in runs) {
+                val b = r.bounds() ?: continue
+                x0 = minOf(x0, b.left()); y0 = minOf(y0, b.top()); x1 = maxOf(x1, b.right()); y1 = maxOf(y1, b.bottom())
+            }
+            if (x0 > x1) null else ScreenRectangle(x0, y0, x1 - x0, y1 - y0)
+        }
+
+        override fun visit(visitor: Font.GlyphVisitor) {
+            for (r in runs) r.visit(visitor)
+        }
+
+        override fun bounds(): ScreenRectangle? = bounds
     }
 
     /** Draws TTF glyphs snapped to physical pixels; returns the advance in GUI px. */
