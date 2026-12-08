@@ -139,11 +139,19 @@ object CommandRenderer {
                     vanillaDrew()
                 }
                 is PaintCommand.PushClip -> {
-                    // Clip rects are in screen coordinates, whatever transform is active.
+                    // Clip rects are in screen coordinates, whatever transform is active. They are taken to GUI pixels
+                    // here, rounded outwards, and handed over unscaled: Minecraft's transformMaxBounds rounds the
+                    // position and the size down one by one, so under a screen scale (base) the right and bottom
+                    // edges lost up to a pixel and the clipping box's own background showed there as a strip.
                     val r = cmd.rect
+                    val a = base.transformPosition(r.x, r.y, Vector2f())
+                    val c = base.transformPosition(r.right, r.bottom, Vector2f())
                     pose.pushMatrix()
-                    pose.set(base)
-                    ctx.enableScissor(floor(r.x).toInt(), floor(r.y).toInt(), ceil(r.right).toInt(), ceil(r.bottom).toInt())
+                    pose.identity()
+                    ctx.enableScissor(
+                        floor(minOf(a.x, c.x)).toInt(), floor(minOf(a.y, c.y)).toInt(),
+                        ceil(maxOf(a.x, c.x)).toInt(), ceil(maxOf(a.y, c.y)).toInt(),
+                    )
                     pose.popMatrix()
                     clipDepth++
                 }
