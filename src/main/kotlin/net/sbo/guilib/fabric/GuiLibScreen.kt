@@ -49,7 +49,7 @@ open class GuiLibScreen(
     metrics: Boolean = false,
 ) : Screen(title) {
 
-    val root: UiRoot = UiRoot(FontManager, Stylesheets.loadAll(stylesheets))
+    val root: UiRoot = UiRoot(FontManager, Stylesheets.loadAll(stylesheets), maxAnimationStep = MAX_ANIMATION_STEP)
     private var mounted = false
 
     init {
@@ -404,6 +404,9 @@ open class GuiLibScreen(
     }
 
     companion object {
+        /** Animations advance at most this many ms per frame, so the slow first frame of a screen does not skip its opening animation. */
+        private const val MAX_ANIMATION_STEP = 34L
+
         /** Ctrl + F12 toggles the metrics overlay in every GuiLib screen; set to `false` to turn the shortcut off. */
         @JvmStatic var METRICS_SHORTCUT = true
 

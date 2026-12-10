@@ -14,13 +14,19 @@ import net.sbo.guilib.core.paint.Painter
  * Everything a backend needs to host a UI: the [document], the [painter] and the [input] controller.
  * Call [frame] once per frame and draw the returned commands.
  */
-class UiRoot(measurer: TextMeasurer, stylesheets: List<Stylesheet> = emptyList(), clock: () -> Long = System::currentTimeMillis) {
+class UiRoot(
+    measurer: TextMeasurer,
+    stylesheets: List<Stylesheet> = emptyList(),
+    clock: () -> Long = System::currentTimeMillis,
+    /** See [Document.maxAnimationStep]. */
+    maxAnimationStep: Long? = null,
+) {
     init {
         Warmup.await()
     }
 
     private val measurer = LetterSpacing.wrap(measurer)
-    val document = Document(this.measurer, stylesheets, clock)
+    val document = Document(this.measurer, stylesheets, clock, maxAnimationStep)
     val painter = Painter(this.measurer)
     val input = InteractionController(document) { x, y -> painter.hitTest(x, y) }
     private var painted = false

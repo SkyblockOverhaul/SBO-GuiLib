@@ -27,6 +27,11 @@ class Document(
     stylesheets: List<Stylesheet> = emptyList(),
     /** Millisecond clock for timers; injectable for tests. */
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Most milliseconds animations advance per [update]. A slow frame then slows them down instead of skipping them,
+     * so the first frame of a new screen does not eat its opening animation. `null` follows the clock exactly.
+     */
+    private val maxAnimationStep: Long? = null,
 ) {
     val styleEngine = StyleEngine(stylesheets)
 
@@ -37,7 +42,18 @@ class Document(
     private val timeOrigin = clock()
 
     /** Milliseconds since this document was created (small numbers keep float precision for animations). */
-    private fun animationTime(): Float = (clock() - timeOrigin).toFloat()
+    private fun animationTime(): Float = if (maxAnimationStep == null) (clock() - timeOrigin).toFloat() else animationClock.toFloat()
+
+    /** Animation time with [maxAnimationStep]: advanced once per [update] by the clock, at most that step. */
+    private var animationClock = 0L
+    private var lastAnimationWall = timeOrigin
+
+    private fun advanceAnimationClock() {
+        val cap = maxAnimationStep ?: return
+        val wall = clock()
+        animationClock += (wall - lastAnimationWall).coerceIn(0L, cap)
+        lastAnimationWall = wall
+    }
 
     /** True while transitions or animations are running (the backend keeps repainting). */
     val isAnimating get() = animator.isActive
@@ -340,6 +356,7 @@ class Document(
      */
     fun update(viewportWidth: Float, viewportHeight: Float, animate: Boolean = true): Boolean {
         uiThread = Thread.currentThread()
+        if (animate) advanceAnimationClock()
         while (true) {
             val task = posted.poll() ?: break
             try {
